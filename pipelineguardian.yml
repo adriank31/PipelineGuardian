@@ -1,0 +1,87 @@
+name: PipelineGuardian 2.0
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare reports directory
+        run: |
+          mkdir -p reports
+
+      - name: Install dependencies and security tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements.txt
+          # Install Python-based tools
+          pip install bandit checkov cyclonedx-bom pyyaml
+          # Install tfsec
+          curl -s https://raw.githubusercontent.com/aquasecurity/tfsec/master/scripts/install_linux.sh | bash
+          # Install Trivy
+          sudo apt-get update -y
+          sudo apt-get install -y wget gnupg lsb-release
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.gpg | sudo apt-key add -
+          echo "deb https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update -y
+          sudo apt-get install -y trivy
+
+      - name: Run Bandit (SAST)
+        run: bandit -r app -f json -o reports/bandit.json
+
+      - name: Run Gitleaks (secret scanning)
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: detect --source . --report-format json --report-path reports/gitleaks.json
+
+      - name: Run Trivy filesystem scan
+        run: trivy fs --format json -o reports/trivy_fs.json .
+
+      - name: Build Docker image
+        run: docker build -t pipelineguardian-app ./app
+
+      - name: Generate SBOM
+        run: |
+          chmod +x scripts/generate_sbom.sh
+          ./scripts/generate_sbom.sh
+
+      - name: Run Trivy image scan
+        run: trivy image --format json -o reports/trivy_image.json pipelineguardian-app
+
+      - name: Run Checkov (IaC scan)
+        run: checkov -d iac -o json --output-file-path reports/checkov.json
+
+      - name: Run tfsec (IaC scan)
+        run: tfsec iac --format json --out reports/tfsec.json
+
+      - name: Run runtime security check
+        run: |
+          chmod +x scripts/runtime_security_check.sh
+          ./scripts/runtime_security_check.sh || true
+
+      - name: Verify artifact integrity
+        run: |
+          chmod +x scripts/verify_artifact.sh
+          ./scripts/verify_artifact.sh
+
+      - name: Evaluate policies and enforce gates
+        run: |
+          python scripts/evaluate_policies.py
+
+      - name: Upload reports
+        uses: actions/upload-artifact@v3
+        with:
+          name: security-reports
+          path: reports

@@ -1,0 +1,4 @@
+require_sbom: true
+require_checksums: true
+allowed_registries:
+  - docker.io

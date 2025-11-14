@@ -1,0 +1,2 @@
+block_open_ingress: true
+require_encryption: true

@@ -1,0 +1,25 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+
+# Node artifacts (for future use)
+node_modules/
+
+# Terraform artifacts
+.terraform/
+*.tfstate
+*.tfstate.*
+.crash
+
+# Docker artifacts
+*.log
+
+# Reports and SBOM outputs
+reports/
+**/reports/
+**/sbom.json
+
+# Ignore macOS files
+.DS_Store
